@@ -64,6 +64,51 @@ Files matching `**/*.gen.ts` (e.g., `routeTree.gen.ts`) are **excluded** from li
 
 ---
 
+## Feature-Based Architecture
+
+We strictly follow a **feature-based architecture** across both frontend and backend to keep the codebase modular, scalable, and maintainable. Instead of organizing files by their technical roles (e.g., all controllers together, all components together), code is grouped by its **business feature or domain**.
+
+### Frontend Feature Structure (`apps/platform/src/features/`)
+
+Each feature in the frontend should encapsulate its own components, API queries, hooks, and types. Shared UI components go into `src/components/ui/`, but feature-specific code stays strictly within its feature module.
+
+```text
+src/
+└── features/
+    └── [feature-name]/
+        ├── components/       # UI components specific to this feature
+        ├── api/              # API calls (TanStack Query hooks, fetching logic)
+        ├── hooks/            # Custom React hooks for feature logic
+        ├── utils/            # Helper functions specific to this feature
+        └── types/            # TypeScript interfaces/types for the feature
+```
+
+**Rules:**
+- Routes (`src/routes/`) should strictly contain routing logic and simply import & compose page components from the `features` directory.
+- Features should act as independent modules. Avoid circular dependencies between features.
+- Provide a clear public interface for each feature by optionally exporting necessary items.
+
+### Backend Feature Structure (`apps/api/src/features/`)
+
+Similarly, the backend API is divided into feature modules. Each module contains its own routing, business logic, and validation schemas.
+
+```text
+src/
+└── features/
+    └── [feature-name]/
+        ├── [feature-name].route.ts       # Hono route definitions
+        ├── [feature-name].controller.ts  # Request handling and response formatting
+        ├── [feature-name].service.ts     # Core business logic
+        └── [feature-name].schema.ts      # Zod validations & types
+```
+
+**Rules:**
+- Register each feature's router in the main `src/index.ts` or a central root router.
+- Keep the `controller` thin. Move complex business logic to the `service`.
+- If one feature needs to access another feature's domain, it should call the other feature's `service`, avoiding direct database access if possible.
+
+---
+
 ## Frontend (`apps/platform`)
 
 ### Framework: TanStack Start
@@ -149,6 +194,18 @@ shadcn/ui is installed in `apps/platform` with the **new-york** style.
   pnpm test
   ```
 
+### Authentication (Frontend)
+
+- **Route Protection**: Use TanStack Router's `beforeLoad` method in route definitions to protect routes. If unauthenticated, redirect to the login page (`throw redirect({ to: '/login' })`).
+- **Auth State**: Rely on TanStack Query to fetch the current user's profile (`/api/auth/me`). Use this query data to determine if the user is authenticated globally.
+- **Token Handling**: Favor **HttpOnly cookies** over storing tokens in `localStorage` to prevent XSS vulnerabilities. If using external tokens, let the backend handle token storage and just expose a secure session cookie to the frontend.
+
+### Error Handling (Frontend)
+
+- **Graceful UI**: Always prevent blank screens on failures. Use React Error Boundaries or TanStack Router's `errorComponent` to manage fatal errors gracefully.
+- **API Errors & Toasts**: Handle expected API errors utilizing TanStack Query's `onError` callbacks or `error` states. Display friendly, user-readable error messages via toast notifications (e.g., `sonner` or `shadcn/ui` toast).
+- **Zod Validation**: Forms must handle validation safely. Use `@hookform/resolvers/zod` with `react-hook-form` to automatically bind and display specific Zod validation error messages under their respective input fields.
+
 ---
 
 ## Backend (`apps/api`)
@@ -184,6 +241,32 @@ shadcn/ui is installed in `apps/platform` with the **new-york** style.
   pnpm db:studio      # Open Prisma Studio
   ```
 - Generated Prisma client lives in `src/generated/` (gitignored)
+
+### Authentication & Authorization (Backend)
+
+We follow industry-standard security practices for Auth:
+- **Stateless/Stateful Sessions**: Use either strict JWTs or stateful session IDs stored in **HttpOnly, Secure, SameSite=Lax/Strict cookies**.
+- **Password Hashing**: Always hash passwords using secure algorithms like **Argon2** or **Bcrypt** before storing in PostgreSQL.
+- **Middleware-Based Protection**: Protect routes using a custom auth middleware (`authMiddleware`). 
+  ```typescript
+  import { createMiddleware } from "hono/factory";
+  
+  export const authMiddleware = createMiddleware(async (c, next) => {
+    // 1. Extract session/token from cookie or Authorization header
+    // 2. Validate token
+    // 3. Attach user context: c.set("user", user)
+    await next();
+  });
+  ```
+- **Context Typing**: Extend the Hono `Variables` type so `c.get("user")` is strictly typed across the app.
+
+### Error Handling (Backend)
+
+We enforce a predictable and graceful error response style:
+- **Expected Exceptions**: Always use Hono's `HTTPException` for expected operational errors (e.g., `throw new HTTPException(400, { message: "Invalid input" })`).
+- **Unexpected Exceptions**: For general server errors, use `throw new Error("...")`. Configure Hono's global `.onError()` middleware to catch these and format them gracefully without leaking sensitive stack traces.
+- **Validation Errors**: Rely on `@hono/zod-validator` to automatically catch Zod schema mismatches and optionally return a standardized `400 Bad Request` structure.
+- **Graceful Payload**: All error responses must adhere to a consistent JSON format, such as `{ success: false, error: { message: "Error reason" } }`.
 
 ---
 
