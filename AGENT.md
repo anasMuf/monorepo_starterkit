@@ -314,8 +314,20 @@ pnpm db:migrate
 pnpm db:generate
 pnpm db:studio
 
-# Docker (PostgreSQL)
+# Docker (Local Development - PostgreSQL only)
 docker compose -f docker-compose.dev.yml up -d
+```
+
+## Production Deployment (Docker)
+
+To deploy the entire stack in production using Docker:
+
+```bash
+# Build and run API + Platform + PostgreSQL containers
+docker compose -f docker-compose.yml up -d --build
+
+# Run Prisma Migrations inside the production API container
+docker compose exec api sh -c "cd apps/api && pnpm prisma migrate deploy"
 ```
 
 ---
